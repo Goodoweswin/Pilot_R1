@@ -1,0 +1,360 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  Mic, Settings, Zap, Radio, Hand, 
+  ChevronUp, Save, Aperture, Activity
+} from 'lucide-react';
+import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'framer-motion';
+
+// --- 独立粒子组件，利用 Framer Motion 的底层优化实现 60FPS 柔滑律动 ---
+const Particle = ({ p, smoothVolume, status }) => {
+  // 根据状态调整粒子的活动范围和缩放
+  const dynamicDistance = useTransform(smoothVolume, [0, 100], [p.radius, p.radius + p.volatility]);
+  const dynamicScale = useTransform(smoothVolume, [0, 100], [1, p.maxScale]);
+  
+  // 状态颜色映射
+  const isSpeaking = status === 'SPEAKING';
+  const isThinking = status === 'THINKING';
+  const isListening = status === 'LISTENING';
+
+  return (
+    <motion.div
+      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+      initial={{ rotate: p.angle }}
+      animate={{ 
+        rotate: p.angle + (isThinking ? 360 : isListening ? 90 : 30) 
+      }}
+      transition={{ 
+        duration: isThinking ? 2 : p.speed * 8, 
+        repeat: Infinity, 
+        ease: "linear" 
+      }}
+    >
+      <motion.div
+        className={`rounded-full mix-blend-screen shadow-[0_0_10px_currentColor] transition-colors duration-1000 ${
+          isSpeaking ? 'bg-purple-400 text-purple-400' : 
+          isThinking ? 'bg-indigo-300 text-indigo-300' : 
+          p.color
+        }`}
+        style={{
+          width: p.size,
+          height: p.size,
+          x: dynamicDistance,
+          scale: dynamicScale,
+          opacity: 0.2 + (p.size / 10),
+        }}
+      />
+    </motion.div>
+  );
+};
+
+// --- 核心流体光晕组件 ---
+const EtherealBlob = ({ smoothVolume, status }) => {
+  const scale1 = useTransform(smoothVolume, [0, 100], [1, 1.6]);
+  const scale2 = useTransform(smoothVolume, [0, 100], [0.8, 1.9]);
+
+  const isSpeaking = status === 'SPEAKING';
+  const isThinking = status === 'THINKING';
+
+  return (
+    <div className="absolute inset-0 flex items-center justify-center pointer-events-none" style={{ filter: 'url(#liquid)' }}>
+      <motion.div 
+        style={{ scale: scale1 }} 
+        className={`absolute w-28 h-28 rounded-full blur-[20px] transition-colors duration-1000 ${
+          isSpeaking ? 'bg-purple-600/60' : isThinking ? 'bg-indigo-600/40' : 'bg-cyan-600/40'
+        }`} 
+      />
+      <motion.div 
+        style={{ scale: scale2 }} 
+        className={`absolute w-20 h-20 rounded-full blur-[15px] transition-colors duration-1000 ${
+          isSpeaking ? 'bg-fuchsia-500/50' : isThinking ? 'bg-blue-500/30' : 'bg-blue-400/30'
+        }`} 
+      />
+    </div>
+  );
+};
+
+const App = () => {
+  const [isListening, setIsListening] = useState(false);
+  const [mode, setMode] = useState('continuous');
+  const [time, setTime] = useState({ h: '00', m: '00', s: '00', ms: '000' });
+  const [status, setStatus] = useState('IDLE'); // 'IDLE' | 'LISTENING' | 'THINKING' | 'SPEAKING'
+  const [transcript, setTranscript] = useState("");
+  
+  // 核心：使用 MotionValue 和 Spring 物理引擎，实现“电影级柔美”的律动，而非生硬跳动
+  const rawVolume = useMotionValue(0);
+  const smoothVolume = useSpring(rawVolume, { stiffness: 40, damping: 15, mass: 0.8 });
+
+  // 1. 高精度时钟
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      setTime({
+        h: String(now.getHours()).padStart(2, '0'),
+        m: String(now.getMinutes()).padStart(2, '0'),
+        s: String(now.getSeconds()).padStart(2, '0'),
+        ms: String(now.getMilliseconds()).padStart(3, '0')
+      });
+    }, 40);
+    return () => clearInterval(timer);
+  }, []);
+
+  // 2. 注入模拟音量到物理引擎
+  useEffect(() => {
+    let interval;
+    if (isListening || status === 'SPEAKING') {
+      interval = setInterval(() => {
+        // 随机生成音量目标值，Spring 引擎会自动计算柔滑的过渡动画
+        rawVolume.set(Math.random() * 100);
+      }, 200);
+    } else {
+      rawVolume.set(0);
+    }
+    return () => clearInterval(interval);
+  }, [isListening, status, rawVolume]);
+
+  const handleInteraction = () => {
+    if (mode === 'manual') {
+      if (!isListening) startListening();
+      else stopListening();
+    } else {
+      const next = !isListening;
+      setIsListening(next);
+      setStatus(next ? 'LISTENING' : 'IDLE');
+    }
+  };
+
+  const startListening = () => {
+    setIsListening(true);
+    setStatus('LISTENING');
+    setTranscript("");
+  };
+
+  const stopListening = () => {
+    setIsListening(false);
+    setStatus('THINKING');
+    setTimeout(() => {
+      setTranscript("已捕获量子通信频段... 正在解析您的语音指令。");
+      setStatus('SPEAKING');
+      setTimeout(() => {
+        if (mode === 'manual') setStatus('IDLE');
+        else { setStatus('LISTENING'); setIsListening(true); setTranscript(""); }
+      }, 3500);
+    }, 1500);
+  };
+
+  // 生成 80 个宇宙星尘粒子
+  const particles = useMemo(() => {
+    return Array.from({ length: 80 }).map((_, i) => ({
+      id: i,
+      angle: (i / 80) * 360,
+      radius: Math.random() * 60 + 35, // 粒子轨道初始半径
+      size: Math.random() * 3 + 0.5, // 粒子大小
+      volatility: Math.random() * 80 + 20, // 受声音影响的扩散剧烈程度
+      maxScale: Math.random() * 2 + 1.2,
+      speed: Math.random() * 2 + 0.5,
+      color: Math.random() > 0.8 ? 'bg-purple-300 text-purple-300' : (Math.random() > 0.4 ? 'bg-cyan-300 text-cyan-300' : 'bg-blue-200 text-blue-200')
+    }));
+  }, []);
+
+  const backgroundStars = useMemo(() => {
+    return [...Array(100)].map((_, i) => ({
+      id: i, size: Math.random() * 2 + 0.5, top: Math.random() * 100 + '%', left: Math.random() * 100 + '%',
+      duration: Math.random() * 4 + 2, delay: Math.random() * 5
+    }));
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-[#010308] text-white font-mono overflow-hidden relative flex flex-col items-center select-none">
+      
+      {/* 深空与地球背景层 (史诗级轨道视角) */}
+      <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
+        
+        {/* 1. 深空星场 */}
+        <div className="absolute inset-0">
+          {backgroundStars.map(star => (
+            <motion.div
+              key={star.id}
+              initial={{ opacity: 0.05 }} animate={{ opacity: [0.05, 0.6, 0.05] }}
+              transition={{ repeat: Infinity, duration: star.duration, delay: star.delay, ease: "easeInOut" }}
+              className="absolute bg-blue-50 rounded-full"
+              style={{ width: star.size, height: star.size, top: star.top, left: star.left }}
+            />
+          ))}
+        </div>
+
+        {/* 2. 巨型地球弧线 (位于底部) */}
+        <motion.div 
+          initial={{ y: 100, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ duration: 4, ease: "easeOut" }}
+          className="absolute -bottom-[50%] md:-bottom-[65%] left-1/2 -translate-x-1/2 w-[200vw] md:w-[150vw] lg:w-[120vw] aspect-square rounded-full shadow-[0_-50px_200px_rgba(6,182,212,0.15)] flex items-start justify-center overflow-hidden"
+        >
+          {/* 地球大气层边缘散射辉光 */}
+          <div className="absolute inset-0 rounded-full shadow-[inset_0_80px_150px_rgba(56,189,248,0.5)] mix-blend-screen z-10 pointer-events-none"></div>
+          
+          {/* 地球卫星图像 (高斯模糊与屏幕混合模式融入深空) */}
+          <img 
+            src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?q=80&w=2072&auto=format&fit=crop" 
+            alt="Earth from Space" 
+            className="w-full h-full object-cover opacity-60 mix-blend-screen blur-[1px]"
+            style={{ filter: "brightness(0.8) contrast(1.2)" }}
+          />
+          
+          {/* 晨昏线：向深空渐隐的暗角 */}
+          <div className="absolute inset-0 rounded-full bg-gradient-to-b from-transparent via-[#010308]/80 to-[#010308] z-20 pointer-events-none"></div>
+        </motion.div>
+
+        {/* 3. 界面全息氛围光与微弱扫描线 */}
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(0,0,0,0)_50%,rgba(0,0,0,0.2)_50%)] bg-[length:100%_4px] opacity-30 mix-blend-overlay z-30"></div>
+        <div className="absolute inset-0 bg-gradient-to-b from-[#010308]/60 via-transparent to-[#010308]/90 z-30"></div>
+        <div className="absolute inset-0 bg-gradient-to-tr from-purple-900/20 via-transparent to-cyan-900/10 opacity-60 z-30"></div>
+      </div>
+
+      {/* 顶部：高精度星舰时间 */}
+      <header className="relative z-10 w-full max-w-7xl px-12 py-12 flex justify-between items-start pointer-events-none">
+        <div className="flex flex-col">
+          <div className="flex items-baseline gap-2 text-cyan-50 drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">
+            <span className="text-7xl font-extralight tracking-tighter">{time.h}:{time.m}:{time.s}</span>
+            <span className="text-2xl font-thin opacity-40 w-16 text-cyan-400">{time.ms}</span>
+          </div>
+          <div className="flex items-center gap-4 mt-2 ml-1">
+            <Activity size={14} className="text-cyan-500/50" />
+            <span className="text-[9px] tracking-[0.5em] text-cyan-500/50 uppercase font-bold">Orbital Sync / {status}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-6 pointer-events-auto">
+          <button className="p-4 rounded-full hover:bg-white/5 text-slate-500 hover:text-cyan-400 transition-all duration-500 group">
+            <Aperture size={22} className="group-hover:rotate-180 transition-transform duration-1000" />
+          </button>
+        </div>
+      </header>
+
+      {/* 核心交互区：粒子化星云 (The Particle Nebula) */}
+      <main className="flex-1 flex flex-col items-center justify-center relative z-10 w-full">
+        
+        <div className="relative cursor-pointer group" onClick={handleInteraction}>
+          
+          {/* SVG 粘性滤镜定义 (用于核心光晕的融合) */}
+          <svg style={{ position: 'absolute', width: 0, height: 0 }}>
+            <filter id="liquid">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="15" result="blur" />
+              <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 25 -10" result="goo" />
+              <feBlend in="SourceGraphic" in2="goo" />
+            </filter>
+          </svg>
+
+          {/* 深层环境背光 */}
+          <motion.div 
+            animate={{ scale: isListening ? 1.2 : 1, opacity: status === 'SPEAKING' ? 0.4 : 0.15 }}
+            transition={{ duration: 2, ease: "easeInOut" }}
+            className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] blur-[100px] rounded-full pointer-events-none ${
+              status === 'SPEAKING' ? 'bg-purple-600' : 'bg-cyan-500'
+            }`}
+          />
+
+          <div className="relative w-[400px] h-[400px]">
+            {/* 1. 流体光晕核心 (响应音量) */}
+            <EtherealBlob smoothVolume={smoothVolume} status={status} />
+
+            {/* 2. 80 个星尘粒子 (响应音量与状态) */}
+            {particles.map(p => (
+              <Particle key={p.id} p={p} smoothVolume={smoothVolume} status={status} />
+            ))}
+
+            {/* 3. 极简的中心物理标识 (褪去实体外壳，仅保留线框光影) */}
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="relative z-20 flex items-center justify-center w-20 h-20 rounded-full border border-white/5 bg-black/20 backdrop-blur-sm shadow-[inset_0_0_20px_rgba(255,255,255,0.05)] transition-transform duration-700 group-hover:scale-110">
+                <AnimatePresence mode="wait">
+                  {status === 'THINKING' ? (
+                    <motion.div key="think" animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}>
+                      <Zap size={24} strokeWidth={1} className="text-cyan-300 opacity-80 drop-shadow-[0_0_10px_rgba(103,232,249,0.8)]" />
+                    </motion.div>
+                  ) : (
+                    <motion.div key="mic" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                      <Mic size={24} strokeWidth={1} className={`transition-colors duration-500 ${isListening ? 'text-white drop-shadow-[0_0_15px_rgba(255,255,255,1)]' : 'text-slate-500'}`} />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                
+                {/* 内环微光 */}
+                {isListening && (
+                  <motion.div 
+                    animate={{ scale: [1, 1.5], opacity: [0.5, 0] }} 
+                    transition={{ repeat: Infinity, duration: 2, ease: "easeOut" }}
+                    className="absolute inset-0 border border-cyan-400/30 rounded-full"
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 电影级字幕系统 (Cinematic Subtitles) */}
+        <div className="mt-12 h-24 flex items-center justify-center max-w-3xl w-full px-8 relative">
+          <AnimatePresence mode="wait">
+            {transcript ? (
+              <motion.div
+                key={transcript}
+                initial={{ opacity: 0, y: 10, filter: 'blur(8px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, y: -10, filter: 'blur(8px)' }}
+                transition={{ duration: 0.8, ease: "easeOut" }}
+                className="text-xl font-light tracking-[0.1em] text-white/90 text-center leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]"
+              >
+                {transcript}
+              </motion.div>
+            ) : isListening && (
+              <motion.div 
+                key="listening-hint"
+                animate={{ opacity: [0.2, 0.8, 0.2] }}
+                transition={{ repeat: Infinity, duration: 3, ease: "easeInOut" }}
+                className="text-[10px] tracking-[0.8em] text-cyan-400/60 font-bold uppercase"
+              >
+                Listening Sequence Active
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </main>
+
+      {/* 底部控制区：全息悬浮风格 */}
+      <footer className="relative z-10 w-full max-w-5xl px-8 pb-12 flex justify-between items-end pointer-events-none">
+        
+        {/* 左侧：通信模式 */}
+        <div className="flex flex-col gap-4 pointer-events-auto">
+          <span className="text-[8px] text-slate-600 tracking-[0.4em] uppercase font-bold ml-2">Comms Mode</span>
+          <div className="flex gap-2 p-1.5 rounded-2xl border border-white/5 bg-white/[0.02] backdrop-blur-xl">
+            <button 
+              onClick={() => setMode('continuous')}
+              className={`px-5 py-2.5 rounded-xl text-[9px] font-bold tracking-[0.3em] transition-all duration-500 ${mode === 'continuous' ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 shadow-[inset_0_0_15px_rgba(6,182,212,0.1)]' : 'text-slate-500 hover:text-white'}`}
+            >
+              CONTINUOUS
+            </button>
+            <button 
+              onClick={() => setMode('manual')}
+              className={`px-5 py-2.5 rounded-xl text-[9px] font-bold tracking-[0.3em] transition-all duration-500 ${mode === 'manual' ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 shadow-[inset_0_0_15px_rgba(6,182,212,0.1)]' : 'text-slate-500 hover:text-white'}`}
+            >
+              MANUAL
+            </button>
+          </div>
+        </div>
+
+        {/* 右侧：数据与日志模块 */}
+        <div className="flex items-center gap-10 pointer-events-auto">
+          <button className="group flex flex-col items-center gap-3 text-slate-600 hover:text-cyan-400 transition-colors">
+            <ChevronUp size={18} strokeWidth={1.5} className="group-hover:-translate-y-1 transition-transform" />
+            <span className="text-[8px] font-bold tracking-[0.4em] uppercase">Log Stream</span>
+          </button>
+          <button className="group flex flex-col items-center gap-3 text-slate-600 hover:text-purple-400 transition-colors">
+            <Save size={18} strokeWidth={1.5} className="group-hover:scale-110 transition-transform" />
+            <span className="text-[8px] font-bold tracking-[0.4em] uppercase">Archive</span>
+          </button>
+        </div>
+      </footer>
+
+    </div>
+  );
+};
+
+export default App;
